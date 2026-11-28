@@ -2,7 +2,7 @@
 
 Ideas to go faster (the base keyboard is intentionally tiny):
 
-- Tune reverse-pinch thresholds (start distance, scroll step) on a real device
+- Auto-repeat for arrow keys, optional lock for modifiers (double tap)
 - Built-in typing test to measure real WPM / errors per layout variant
 - Tunable flick distance and hold time (per-user calibration)
 - Next-word / next-letter prediction to cut gestures per character (e.g. n-gram model)

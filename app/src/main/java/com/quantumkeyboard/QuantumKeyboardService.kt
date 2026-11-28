@@ -3,6 +3,7 @@ package com.quantumkeyboard
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
@@ -22,6 +23,7 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
 
   private var capNext = false      // next letter is uppercase
   private var afterEnder = false   // last thing typed was . ? !
+  private var modMask = 0          // sticky one-shot Ctrl / Alt / Shift (Layouts.MOD_*)
 
   private val wordBuf = StringBuilder()   // letters typed since the last separator
   private var learning = true             // false in password fields / incognito editors
@@ -50,8 +52,10 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
     val variation = type and InputType.TYPE_MASK_VARIATION
     if (!restarting) {
       val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
-      keyboard?.layer = if (numeric) 1 else 0
+      keyboard?.closeList()
+      keyboard?.layer = if (numeric) Layouts.LAYER_SYMBOLS else Layouts.LAYER_LETTERS
       wordBuf.setLength(0)
+      setMods(0)
     }
     val password =
       (cls == InputType.TYPE_CLASS_TEXT && (
@@ -87,14 +91,29 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
     handler.removeCallbacks(requeryCaps)
     when (output) {
       is Out.Text -> {
-        var s = output.s
-        if (capNext && s.length == 1 && s[0].isLetter()) s = s.uppercase()
-        ic.commitText(s, 1)
-        track(output.s)
-        trackWord(output.s)
+        val code = if (modMask != 0) keyCodeFor(output.s) else 0
+        if (code != 0) {
+          // Ctrl/Alt/Shift + letter: a real key event (Ctrl+C, Ctrl+Z, Alt+F...)
+          sendKeyEv(code, 0)
+          wordBuf.setLength(0)
+        } else {
+          var s = output.s
+          if (capNext && s.length == 1 && s[0].isLetter()) s = s.uppercase()
+          ic.commitText(s, 1)
+          track(output.s)
+          trackWord(output.s)
+          if (modMask != 0) setMods(0)
+        }
       }
-      is Out.Word -> {
-        typeWord(ic, output.s)
+      is Out.Word -> typeWord(ic, output.s)
+      is Out.Key -> {
+        sendKeyEv(output.code, output.meta)
+        wordBuf.setLength(0)
+      }
+      is Out.Mod -> setMods(modMask xor output.bit)
+      is Out.SetLayer -> keyboard?.layer = output.layer
+      is Out.ListMode -> {
+        // handled inside the view; nothing to do here
       }
       Out.Backspace -> {
         sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
@@ -113,12 +132,38 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
         afterEnder = false
       }
       Out.Shift -> capNext = !capNext
-      Out.Layer -> {
-        val k = keyboard
-        if (k != null) k.layer = 1 - k.layer
-      }
     }
     keyboard?.shifted = capNext
+  }
+
+  private fun setMods(m: Int) {
+    modMask = m
+    keyboard?.mods = m
+  }
+
+  /** Key code for a character that can take part in a shortcut, or 0. */
+  private fun keyCodeFor(s: String): Int {
+    if (s.length != 1) return 0
+    val c = s[0].lowercaseChar()
+    return when {
+      c in 'a'..'z' -> KeyEvent.KEYCODE_A + (c - 'a')
+      c in '0'..'9' -> KeyEvent.KEYCODE_0 + (c - '0')
+      c == ' ' -> KeyEvent.KEYCODE_SPACE
+      else -> 0
+    }
+  }
+
+  /** Send a real key press (down + up) with the active modifiers; modifiers are one-shot. */
+  private fun sendKeyEv(code: Int, extraMeta: Int) {
+    val ic = currentInputConnection ?: return
+    var meta = extraMeta
+    if ((modMask and Layouts.MOD_CTRL) != 0) meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+    if ((modMask and Layouts.MOD_ALT) != 0) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+    if ((modMask and Layouts.MOD_SHIFT) != 0) meta = meta or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+    val now = SystemClock.uptimeMillis()
+    ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
+    ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
+    if (modMask != 0) setMods(0)
   }
 
   /** Type a word picked from the history list (replaces the word being typed, if any), plus a space. */

@@ -23,8 +23,8 @@ Each key has 5 outputs: **tap** (big letter in the middle) and a **flick** left 
 | Left thumb (consonants) | tap | ← | ↑ | → | ↓ |
 |---|---|---|---|---|---|
 | top outer | r | f | x | m | w |
-| top inner | s | p | | v | |
-| bottom outer | t | c | | j | q |
+| top inner | s | p | list: recent | v | list: most used |
+| bottom outer | t | c | PC keys layer | j | q |
 | bottom inner | n | l | k | b | d |
 
 | Right thumb (vowels) | tap | ← | ↑ | → | ↓ |
@@ -41,15 +41,15 @@ Each key has 5 outputs: **tap** (big letter in the middle) and a **flick** left 
 
 Auto-capitalisation after `. ? !` and enter. Number/phone fields start on the `123` layer.
 
-## Word history (reverse pinch)
+## Word lists
 
-Put two fingers close together on the keyboard and spread them apart:
-
-* Spread on the **right half** → recent words, newest first.
-* Spread on the **left half** → most used words, the most used at the bottom.
-* The further you spread, the further you scroll (slightly accelerating). Lift a finger to type the highlighted word (plus a space; it replaces the word you were in the middle of). Bring the fingers back together to cancel.
+Flick **up on S** to open the list of **recent** words (newest first), flick **down on S** for the **most used** words. Drag to scroll (with momentum), tap a word to type it (plus a space; it replaces the word you were in the middle of). The list stays open until you pick a word or tap its header.
 
 History is stored only on the device, is not recorded in password fields or editors that ask for no personalised learning, and can be cleared from the app screen.
+
+## PC keys
+
+Flick **up on T** to switch to the PC layer: arrows (flick on the bottom-inner right key), Ctrl / Alt / Shift (tap = armed for the next key, so Ctrl then `abc` then `c` sends Ctrl+C), Tab, Shift+Tab, Esc, Ins, Del, Home, End, PgUp, PgDn and F1-F12. Tap `abc` (or flick down on space) to go back.
 
 ## Build (GitHub Actions only)
 
