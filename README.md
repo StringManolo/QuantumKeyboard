@@ -41,6 +41,16 @@ Each key has 5 outputs: **tap** (big letter in the middle) and a **flick** left 
 
 Auto-capitalisation after `. ? !` and enter. Number/phone fields start on the `123` layer.
 
+## Word history (reverse pinch)
+
+Put two fingers close together on the keyboard and spread them apart:
+
+* Spread on the **right half** → recent words, newest first.
+* Spread on the **left half** → most used words, the most used at the bottom.
+* The further you spread, the further you scroll (slightly accelerating). Lift a finger to type the highlighted word (plus a space; it replaces the word you were in the middle of). Bring the fingers back together to cancel.
+
+History is stored only on the device, is not recorded in password fields or editors that ask for no personalised learning, and can be cleared from the app screen.
+
 ## Build (GitHub Actions only)
 
 Push to `main` (or run the workflow manually). The APK appears as the `debug-apk` artifact in the Actions run. Tag `v*` builds a signed release (see `bash/utils-generate-keystore`).
@@ -54,4 +64,4 @@ Push to `main` (or run the workflow manually). The APK appears as the `debug-apk
 
 ## Privacy
 
-No `INTERNET` permission. Nothing you type leaves the device.
+No `INTERNET` permission. Nothing you type leaves the device. The word history lives in the app private storage only.

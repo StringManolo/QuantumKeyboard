@@ -18,15 +18,21 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
 
   private var keyboard: QuantumKeyboardView? = null
   private val handler = Handler(Looper.getMainLooper())
+  private val store by lazy { WordStore.get(this) }
 
   private var capNext = false      // next letter is uppercase
   private var afterEnder = false   // last thing typed was . ? !
+
+  private val wordBuf = StringBuilder()   // letters typed since the last separator
+  private var learning = true             // false in password fields / incognito editors
 
   private val requeryCaps = Runnable {
     capNext = queryCaps()
     afterEnder = false
     keyboard?.shifted = capNext
   }
+
+  private val saveWords = Runnable { store.save() }
 
   override fun onCreateInputView(): View {
     val v = QuantumKeyboardView(this, this)
@@ -39,20 +45,42 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
   override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
     super.onStartInputView(info, restarting)
     handler.removeCallbacks(requeryCaps)
+    val type = info?.inputType ?: 0
+    val cls = type and InputType.TYPE_MASK_CLASS
+    val variation = type and InputType.TYPE_MASK_VARIATION
     if (!restarting) {
-      val cls = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
       val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
       keyboard?.layer = if (numeric) 1 else 0
+      wordBuf.setLength(0)
     }
+    val password =
+      (cls == InputType.TYPE_CLASS_TEXT && (
+        variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+          variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+          variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
+        (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+    val noLearning = ((info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+    learning = !(password || noLearning)
     capNext = queryCaps()
     afterEnder = false
     keyboard?.shifted = capNext
   }
 
+  override fun onFinishInput() {
+    super.onFinishInput()
+    wordBuf.setLength(0)
+    handler.removeCallbacks(saveWords)
+    store.save()
+  }
+
   override fun onDestroy() {
     handler.removeCallbacksAndMessages(null)
+    store.save()
     super.onDestroy()
   }
+
+  override fun wordList(frequent: Boolean): List<String> =
+    if (frequent) store.frequentList() else store.recentList()
 
   override fun onOutput(output: Out) {
     val ic = currentInputConnection ?: return
@@ -63,16 +91,23 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
         if (capNext && s.length == 1 && s[0].isLetter()) s = s.uppercase()
         ic.commitText(s, 1)
         track(output.s)
+        trackWord(output.s)
+      }
+      is Out.Word -> {
+        typeWord(ic, output.s)
       }
       Out.Backspace -> {
         sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        if (wordBuf.isNotEmpty()) wordBuf.setLength(wordBuf.length - 1)
         afterDelete()
       }
       Out.DeleteWord -> {
         deleteWord(ic)
+        wordBuf.setLength(0)
         afterDelete()
       }
       Out.Enter -> {
+        flushWord()
         if (!sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         capNext = true
         afterEnder = false
@@ -84,6 +119,27 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
       }
     }
     keyboard?.shifted = capNext
+  }
+
+  /** Type a word picked from the history list (replaces the word being typed, if any), plus a space. */
+  private fun typeWord(ic: InputConnection, word: String) {
+    if (wordBuf.isNotEmpty()) {
+      val n = wordBuf.length
+      val before = ic.getTextBeforeCursor(n, 0)
+      if (before != null && before.toString().lowercase() == wordBuf.toString()) {
+        ic.deleteSurroundingText(n, 0)
+      }
+      wordBuf.setLength(0)
+    }
+    var s = word
+    if (capNext && s.isNotEmpty()) s = s.substring(0, 1).uppercase() + s.substring(1)
+    ic.commitText(s + " ", 1)
+    if (learning) {
+      store.add(word)
+      scheduleSave()
+    }
+    capNext = false
+    afterEnder = false
   }
 
   /** Local auto-capitalisation state machine (no IPC per keystroke). */
@@ -104,6 +160,29 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
         afterEnder = false
       }
     }
+  }
+
+  /** Word history bookkeeping: letters build a word, anything else finishes it. */
+  private fun trackWord(s: String) {
+    if (s.length == 1 && (s[0].isLetter() || s[0] == '\'')) {
+      if (wordBuf.length < 40) wordBuf.append(s.lowercase())
+    } else {
+      flushWord()
+    }
+  }
+
+  private fun flushWord() {
+    val w = wordBuf.toString().trim('\'')
+    wordBuf.setLength(0)
+    if (learning && (w.length >= 2 || w == "a" || w == "i")) {
+      store.add(w)
+      scheduleSave()
+    }
+  }
+
+  private fun scheduleSave() {
+    handler.removeCallbacks(saveWords)
+    handler.postDelayed(saveWords, 3000L)
   }
 
   /** After deleting we no longer know the caps state; re-ask the editor once typing pauses. */
