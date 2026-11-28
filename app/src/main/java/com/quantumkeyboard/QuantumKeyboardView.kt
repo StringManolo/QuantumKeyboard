@@ -13,18 +13,19 @@ import android.view.VelocityTracker
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /**
- * The entire keyboard UI + input logic.
+ * The entire keyboard UI + input logic. Two layouts share this view:
  *
- * Concept: one gesture = one character, and the gesture is a *direction*, not a
- * position. Keys are huge (Fitts' law cost ~ 0), flicks commit the instant the
- * thumb leaves the dead zone (no waiting for lift), every finger is tracked
- * independently, and characters are emitted in touch-DOWN order, so both thumbs
- * can overlap freely without ever reordering letters.
+ * 1. Flick layout (default). One gesture = one character, and the gesture is a
+ *    *direction*, not a position. Keys are huge, flicks commit the instant the
+ *    thumb leaves the dead zone, every finger is tracked independently, and
+ *    characters are emitted in touch-DOWN order so both thumbs can overlap.
+ *    Flick up / down on S opens a recent / most used word list.
+ * 2. Hacker-style layout: classic 5-row PC keyboard (letters, symbols, Fn/nav).
  *
- * Word list: flick up / down on the S key opens a scrollable list of recent /
- * most used words. It stays open until a word is tapped (or the header is tapped).
+ * Dragging sideways on the space key (>= 80 dp) swaps between the two layouts.
  */
 class QuantumKeyboardView(context: Context, private val listener: Listener) : View(context) {
 
@@ -36,9 +37,11 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
   companion object {
     private const val FLICK_DP = 18f          // distance that turns a touch into a flick
     private const val HOLD_MS = 150L          // unmoved touch held this long = tap, committed now
-    private const val REPEAT_DELAY_MS = 350L  // backspace auto-repeat start (from touch down)
-    private const val REPEAT_MS = 45L         // backspace auto-repeat interval
+    private const val REPEAT_DELAY_MS = 350L  // auto-repeat start (from touch down)
+    private const val REPEAT_MS = 45L         // auto-repeat interval
     private const val SLOP_DP = 10f           // list: movement beyond this is a scroll, not a tap
+    private const val SWAP_DP = 80f           // sideways drag on space that swaps keyboards
+    private const val HACKER_ROW_DP = 48f     // Hacker layout: 5 rows of this height
   }
 
   private inner class Touch(val id: Int, val key: Int, val x0: Float, val y0: Float) {
@@ -56,9 +59,24 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
     }
   }
 
+  private class HCell(val key: HKey, val rect: RectF)
+
+  private inner class HTouch(val id: Int, val cell: HCell, val x0: Float) {
+    var swapped = false
+    val rep: Runnable = object : Runnable {
+      override fun run() {
+        if (hTouches.get(id) !== this@HTouch) return
+        hFire(cell.key.out)
+        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        ui.postDelayed(this, REPEAT_MS)
+      }
+    }
+  }
+
   private val density = resources.displayMetrics.density
   private val flickPx = FLICK_DP * density
   private val slopPx = SLOP_DP * density
+  private val swapPx = SWAP_DP * density
   private val radius = 10f * density
   private val ui = Handler(Looper.getMainLooper())
 
@@ -67,6 +85,12 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
   private val pressed = IntArray(Layouts.KEY_COUNT)
   private val touches = SparseArray<Touch>()
   private val order = ArrayList<Touch>()   // touch-down order; emission happens strictly in this order
+
+  // Hacker-style layout
+  private var hacker = false
+  private var hPage = 0
+  private val hCells = ArrayList<HCell>()
+  private val hTouches = SparseArray<HTouch>()
 
   // word list mode
   private var listMode = false
@@ -98,6 +122,7 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
       }
     }
 
+  /** Letters are shown uppercase (one-shot shift, auto-caps or caps lock). */
   var shifted: Boolean = false
     set(value) {
       if (field != value) {
@@ -106,8 +131,25 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
       }
     }
 
-  /** Active sticky modifiers (Layouts.MOD_*), drawn highlighted on their keys. */
+  var capsLock: Boolean = false
+    set(value) {
+      if (field != value) {
+        field = value
+        invalidate()
+      }
+    }
+
+  /** Active modifiers (Layouts.MOD_*): armed for the next key or locked. */
   var mods: Int = 0
+    set(value) {
+      if (field != value) {
+        field = value
+        invalidate()
+      }
+    }
+
+  /** Subset of [mods] that is locked (double tap). */
+  var locks: Int = 0
     set(value) {
       if (field != value) {
         field = value
@@ -118,6 +160,7 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
   private val colText = 0xFFE8EAED.toInt()
   private val colSub = 0xFF7F8BA0.toInt()
   private val colAccent = 0xFF4DD0E1.toInt()
+  private val colLock = 0xFFFFB74D.toInt()
 
   private val bgPaint = Paint().apply { color = 0xFF0E1014.toInt() }
   private val overlayPaint = Paint().apply { color = 0xF2090B0E.toInt() }
@@ -141,10 +184,14 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
     val w = MeasureSpec.getSize(widthMeasureSpec)
-    val screenH = resources.displayMetrics.heightPixels
-    val minH = (150 * density).toInt()
-    val maxH = (260 * density).toInt()
-    val h = (screenH * 0.30f).toInt().coerceIn(minH, maxH)
+    val h = if (hacker) {
+      (5 * HACKER_ROW_DP * density).toInt()
+    } else {
+      val screenH = resources.displayMetrics.heightPixels
+      val minH = (150 * density).toInt()
+      val maxH = (260 * density).toInt()
+      (screenH * 0.30f).toInt().coerceIn(minH, maxH)
+    }
     setMeasuredDimension(w, h)
   }
 
@@ -167,12 +214,47 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
     val split = fh * 0.4f
     rects[Layouts.KEY_BACKSPACE].set(xs[2], 0f, xs[3], split)
     rects[Layouts.KEY_SPACE].set(xs[2], split, xs[3], fh)
+    rebuildHacker()
+  }
+
+  private fun rebuildHacker() {
+    hCells.clear()
+    if (width <= 0 || height <= 0) return
+    val rows = HackerLayout.page(hPage)
+    val rowH = height / rows.size.toFloat()
+    for (r in rows.indices) {
+      var total = 0f
+      for (k in rows[r]) total += k.weight
+      var x = 0f
+      for (k in rows[r]) {
+        val kw = width * k.weight / total
+        hCells.add(HCell(k, RectF(x, r * rowH, x + kw, (r + 1) * rowH)))
+        x += kw
+      }
+    }
   }
 
   // ---------------------------------------------------------------- drawing
 
+  /** Text color for a key output, highlighting armed / locked modifiers and shift. */
+  private fun colorFor(o: Out, base: Int): Int {
+    if (o is Out.Mod) {
+      if ((locks and o.bit) != 0) return colLock
+      if ((mods and o.bit) != 0) return colAccent
+    }
+    if (o === Out.Shift) {
+      if (capsLock) return colLock
+      if (shifted) return colAccent
+    }
+    return base
+  }
+
   override fun onDraw(canvas: Canvas) {
     canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+    if (hacker) {
+      drawHacker(canvas)
+      return
+    }
     val gap = 2f * density
     for (k in rects.indices) {
       val r = rects[k]
@@ -183,8 +265,6 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
     if (listMode) drawList(canvas)
   }
 
-  private fun modActive(o: Out): Boolean = o is Out.Mod && (mods and o.bit) != 0
-
   private fun drawLabels(canvas: Canvas, key: Int, r: RectF) {
     val w = r.width()
     val h = r.height()
@@ -194,14 +274,14 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
 
     val tapOut = Layouts.resolve(layer, key, Layouts.TAP)
     val tapLabel = label(tapOut)
-    tapPaint.color = if (modActive(tapOut)) colAccent else colText
+    tapPaint.color = colorFor(tapOut, colText)
     tapPaint.textSize = unit * (if (tapLabel.length > 1) 0.22f else 0.36f)
     canvas.drawText(tapLabel, cx, cy - (tapPaint.ascent() + tapPaint.descent()) / 2f, tapPaint)
 
     for (d in 1..4) {
       val o = Layouts.peek(layer, key, d) ?: continue
       val s = label(o)
-      flickPaint.color = if (modActive(o)) colAccent else colSub
+      flickPaint.color = colorFor(o, colSub)
       flickPaint.textSize = unit * (if (s.length > 2) 0.15f else 0.20f)
       val fy = (flickPaint.ascent() + flickPaint.descent()) / 2f
       val x = when (d) {
@@ -215,6 +295,26 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
         else -> cy
       }
       canvas.drawText(s, x, y - fy, flickPaint)
+    }
+  }
+
+  private fun isHDown(k: HKey): Boolean {
+    for (i in 0 until hTouches.size()) if (hTouches.valueAt(i).cell.key === k) return true
+    return false
+  }
+
+  private fun drawHacker(canvas: Canvas) {
+    val gap = 2f * density
+    for (c in hCells) {
+      val k = c.key
+      tmp.set(c.rect.left + gap, c.rect.top + gap, c.rect.right - gap, c.rect.bottom - gap)
+      canvas.drawRoundRect(tmp, radius * 0.7f, radius * 0.7f, if (isHDown(k)) keyDownPaint else keyPaint)
+      val o = k.out
+      val text = if (o is Out.Text) label(o) else k.label
+      tapPaint.color = colorFor(o, colText)
+      val base = min(tmp.width(), tmp.height()) * 0.45f
+      tapPaint.textSize = base * (if (text.length > 1) 0.62f else 1f)
+      canvas.drawText(text, tmp.centerX(), tmp.centerY() - (tapPaint.ascent() + tapPaint.descent()) / 2f, tapPaint)
     }
   }
 
@@ -252,7 +352,7 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
   private fun label(o: Out): String = when (o) {
     is Out.Text -> when {
       o.s == " " -> "space"
-      shifted && o.s.length == 1 && o.s[0].isLetter() -> o.s.uppercase()
+      (shifted || capsLock) && o.s.length == 1 && o.s[0].isLetter() -> o.s.uppercase()
       else -> o.s
     }
     is Out.Word -> o.s
@@ -264,6 +364,8 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
       else -> "PC"
     }
     is Out.ListMode -> if (o.frequent) "top" else "new"
+    Out.SwapKeyboard -> ""
+    Out.NextPage -> ""
     Out.Backspace -> "⌫"
     Out.DeleteWord -> "⌫"
     Out.Enter -> "↵"
@@ -273,6 +375,7 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
   // ---------------------------------------------------------------- touch
 
   override fun onTouchEvent(e: MotionEvent): Boolean {
+    if (hacker) return hackerTouch(e)
     if (listMode) return listTouch(e)
     when (e.actionMasked) {
       MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
@@ -317,7 +420,24 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
     if (t.output != null) return
     val dx = x - t.x0
     val dy = y - t.y0
-    if (dx * dx + dy * dy >= flickPx * flickPx) resolve(t, dirOf(dx, dy))   // commit NOW, no need to wait for lift
+    if (dx * dx + dy * dy < flickPx * flickPx) return
+    val dir = dirOf(dx, dy)
+    if (t.key == Layouts.KEY_SPACE && (dir == Layouts.LEFT || dir == Layouts.RIGHT)) {
+      // could be a swap drag: wait for release (comma / period) or for enough distance (swap)
+      ui.removeCallbacks(t.hold)
+      if (abs(dx) >= swapPx) finish(t, Out.SwapKeyboard)
+      return
+    }
+    finish(t, Layouts.resolve(layer, t.key, dir))   // commit NOW, no need to wait for lift
+  }
+
+  private fun gestureOut(t: Touch, dx: Float, dy: Float): Out {
+    if (dx * dx + dy * dy < flickPx * flickPx) return Layouts.resolve(layer, t.key, Layouts.TAP)
+    val dir = dirOf(dx, dy)
+    if (t.key == Layouts.KEY_SPACE && (dir == Layouts.LEFT || dir == Layouts.RIGHT) && abs(dx) >= swapPx) {
+      return Out.SwapKeyboard
+    }
+    return Layouts.resolve(layer, t.key, dir)
   }
 
   private fun release(t: Touch, x: Float, y: Float) {
@@ -326,17 +446,13 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
     t.repeating = false
     ui.removeCallbacks(t.repeat)
     if (pressed[t.key] > 0) pressed[t.key]--
-    if (t.output == null) {
-      val dx = x - t.x0
-      val dy = y - t.y0
-      resolve(t, if (dx * dx + dy * dy >= flickPx * flickPx) dirOf(dx, dy) else Layouts.TAP)
-    }
+    if (t.output == null) finish(t, gestureOut(t, x - t.x0, y - t.y0))
     invalidate()
   }
 
   private fun onHold(t: Touch) {
     if (t.output != null || touches.get(t.id) !== t) return
-    resolve(t, Layouts.TAP)
+    finish(t, Layouts.resolve(layer, t.key, Layouts.TAP))
     if (t.output === Out.Backspace) {
       t.repeating = true
       ui.postDelayed(t.repeat, REPEAT_DELAY_MS - HOLD_MS)
@@ -350,10 +466,10 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
       if (dy < 0f) Layouts.UP else Layouts.DOWN
     }
 
-  /** Decide what this touch means, then emit everything that is now ready, in touch-down order. */
-  private fun resolve(t: Touch, dir: Int) {
+  /** Fix what this touch means, then emit everything that is now ready, in touch-down order. */
+  private fun finish(t: Touch, o: Out) {
     ui.removeCallbacks(t.hold)
-    t.output = Layouts.resolve(layer, t.key, dir)
+    t.output = o
     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     flush()
   }
@@ -363,7 +479,11 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
       val t = order[0]
       val o = t.output ?: return   // an earlier finger is still undecided: later ones wait for it
       order.removeAt(0)
-      if (o is Out.ListMode) enterList(o.frequent, t) else listener.onOutput(o)
+      when {
+        o is Out.ListMode -> enterList(o.frequent, t)
+        o === Out.SwapKeyboard -> toggleHacker()
+        else -> listener.onOutput(o)
+      }
     }
   }
 
@@ -383,7 +503,91 @@ class QuantumKeyboardView(context: Context, private val listener: Listener) : Vi
 
   override fun onDetachedFromWindow() {
     cancelAll()
+    hDropTouches()
     super.onDetachedFromWindow()
+  }
+
+  // ---------------------------------------------------------------- swapping layouts
+
+  private fun toggleHacker() {
+    cancelAll()
+    hDropTouches()
+    hacker = !hacker
+    hPage = 0
+    rebuildHacker()
+    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    requestLayout()
+    invalidate()
+  }
+
+  // ---------------------------------------------------------------- Hacker-style layout
+
+  private fun hHit(x: Float, y: Float): HCell? {
+    val cx = x.coerceIn(0f, width - 1f)
+    val cy = y.coerceIn(0f, height - 1f)
+    for (c in hCells) if (c.rect.contains(cx, cy)) return c
+    return null
+  }
+
+  private fun hFire(o: Out) {
+    if (o === Out.NextPage) {
+      hPage = (hPage + 1) % HackerLayout.PAGES
+      rebuildHacker()
+      invalidate()
+    } else {
+      listener.onOutput(o)
+    }
+  }
+
+  private fun hDropTouches() {
+    for (i in 0 until hTouches.size()) ui.removeCallbacks(hTouches.valueAt(i).rep)
+    hTouches.clear()
+  }
+
+  /** Classic key model: keys fire on press (lowest latency); space fires on release so a sideways drag can swap. */
+  private fun hackerTouch(e: MotionEvent): Boolean {
+    when (e.actionMasked) {
+      MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+        val i = e.actionIndex
+        val x = e.getX(i)
+        val cell = hHit(x, e.getY(i))
+        if (cell != null) {
+          val t = HTouch(e.getPointerId(i), cell, x)
+          hTouches.put(t.id, t)
+          performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+          if (!cell.key.isSpace) {
+            hFire(cell.key.out)
+            if (cell.key.repeat) ui.postDelayed(t.rep, REPEAT_DELAY_MS)
+          }
+          invalidate()
+        }
+      }
+      MotionEvent.ACTION_MOVE -> {
+        for (i in 0 until e.pointerCount) {
+          val t = hTouches.get(e.getPointerId(i)) ?: continue
+          if (t.cell.key.isSpace && !t.swapped && abs(e.getX(i) - t.x0) >= swapPx) {
+            t.swapped = true
+            toggleHacker()
+            return true
+          }
+        }
+      }
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+        val id = e.getPointerId(e.actionIndex)
+        val t = hTouches.get(id)
+        if (t != null) {
+          hTouches.remove(id)
+          ui.removeCallbacks(t.rep)
+          if (t.cell.key.isSpace && !t.swapped) hFire(t.cell.key.out)
+          invalidate()
+        }
+      }
+      MotionEvent.ACTION_CANCEL -> {
+        hDropTouches()
+        invalidate()
+      }
+    }
+    return true
   }
 
   // ---------------------------------------------------------------- word list

@@ -2,7 +2,8 @@
 
 Ideas to go faster (the base keyboard is intentionally tiny):
 
-- Auto-repeat for arrow keys, optional lock for modifiers (double tap)
+- Compare the Hacker-style layout against real Hacker's Keyboard screenshots and match key positions / sizes
+- Long-press alternates in the Hacker-style layout
 - Built-in typing test to measure real WPM / errors per layout variant
 - Tunable flick distance and hold time (per-user calibration)
 - Next-word / next-letter prediction to cut gestures per character (e.g. n-gram model)

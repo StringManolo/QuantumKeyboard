@@ -17,21 +17,32 @@ import android.view.inputmethod.InputConnection
  */
 class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listener {
 
+  companion object {
+    private const val DOUBLE_TAP_MS = 400L
+  }
+
   private var keyboard: QuantumKeyboardView? = null
   private val handler = Handler(Looper.getMainLooper())
   private val store by lazy { WordStore.get(this) }
 
-  private var capNext = false      // next letter is uppercase
+  private var capNext = false      // next letter is uppercase (one-shot shift or auto-caps)
+  private var userShift = false    // capNext was asked for by the user (counts as Shift for arrows etc.)
+  private var capsLock = false     // caps lock (double tap on Shift)
   private var afterEnder = false   // last thing typed was . ? !
-  private var modMask = 0          // sticky one-shot Ctrl / Alt / Shift (Layouts.MOD_*)
+  private var lastShiftTap = 0L
+
+  private var modMask = 0          // Ctrl / Alt active: armed for the next key, or locked
+  private var lockMask = 0         // subset of modMask that is locked (double tap)
+  private val lastModTap = LongArray(2)
 
   private val wordBuf = StringBuilder()   // letters typed since the last separator
   private var learning = true             // false in password fields / incognito editors
 
   private val requeryCaps = Runnable {
     capNext = queryCaps()
+    userShift = false
     afterEnder = false
-    keyboard?.shifted = capNext
+    pushState()
   }
 
   private val saveWords = Runnable { store.save() }
@@ -39,6 +50,7 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
   override fun onCreateInputView(): View {
     val v = QuantumKeyboardView(this, this)
     keyboard = v
+    pushState()
     return v
   }
 
@@ -55,7 +67,9 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
       keyboard?.closeList()
       keyboard?.layer = if (numeric) Layouts.LAYER_SYMBOLS else Layouts.LAYER_LETTERS
       wordBuf.setLength(0)
-      setMods(0)
+      modMask = 0
+      lockMask = 0
+      capsLock = false
     }
     val password =
       (cls == InputType.TYPE_CLASS_TEXT && (
@@ -66,8 +80,9 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
     val noLearning = ((info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
     learning = !(password || noLearning)
     capNext = queryCaps()
+    userShift = false
     afterEnder = false
-    keyboard?.shifted = capNext
+    pushState()
   }
 
   override fun onFinishInput() {
@@ -93,16 +108,16 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
       is Out.Text -> {
         val code = if (modMask != 0) keyCodeFor(output.s) else 0
         if (code != 0) {
-          // Ctrl/Alt/Shift + letter: a real key event (Ctrl+C, Ctrl+Z, Alt+F...)
+          // Ctrl/Alt + letter: a real key event (Ctrl+C, Ctrl+Z, Alt+F...)
           sendKeyEv(code, 0)
           wordBuf.setLength(0)
         } else {
           var s = output.s
-          if (capNext && s.length == 1 && s[0].isLetter()) s = s.uppercase()
+          if ((capNext || capsLock) && s.length == 1 && s[0].isLetter()) s = s.uppercase()
           ic.commitText(s, 1)
           track(output.s)
           trackWord(output.s)
-          if (modMask != 0) setMods(0)
+          consumeMods()
         }
       }
       is Out.Word -> typeWord(ic, output.s)
@@ -110,10 +125,13 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
         sendKeyEv(output.code, output.meta)
         wordBuf.setLength(0)
       }
-      is Out.Mod -> setMods(modMask xor output.bit)
+      is Out.Mod -> toggleMod(output.bit)
       is Out.SetLayer -> keyboard?.layer = output.layer
+      Out.SwapKeyboard, Out.NextPage -> {
+        // handled inside the view
+      }
       is Out.ListMode -> {
-        // handled inside the view; nothing to do here
+        // handled inside the view
       }
       Out.Backspace -> {
         sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
@@ -129,16 +147,61 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
         flushWord()
         if (!sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         capNext = true
+        userShift = false
         afterEnder = false
       }
-      Out.Shift -> capNext = !capNext
+      Out.Shift -> toggleShift()
     }
-    keyboard?.shifted = capNext
+    if (!capNext) userShift = false
+    pushState()
   }
 
-  private fun setMods(m: Int) {
-    modMask = m
-    keyboard?.mods = m
+  /** Shift: tap = next letter only, double tap = caps lock, tap again = off. */
+  private fun toggleShift() {
+    val now = SystemClock.uptimeMillis()
+    val quick = now - lastShiftTap < DOUBLE_TAP_MS
+    lastShiftTap = now
+    if (capsLock) {
+      capsLock = false
+      capNext = false
+      userShift = false
+    } else if (quick) {
+      capsLock = true
+      capNext = false
+      userShift = false
+    } else {
+      capNext = !capNext
+      userShift = capNext
+    }
+  }
+
+  /** Ctrl / Alt: tap = next key only, double tap = lock, tap again = off. */
+  private fun toggleMod(bit: Int) {
+    val now = SystemClock.uptimeMillis()
+    val i = if (bit == Layouts.MOD_CTRL) 0 else 1
+    val quick = now - lastModTap[i] < DOUBLE_TAP_MS
+    lastModTap[i] = now
+    if ((lockMask and bit) != 0) {
+      lockMask = lockMask and bit.inv()
+      modMask = modMask and bit.inv()
+    } else if ((modMask and bit) != 0) {
+      if (quick) lockMask = lockMask or bit else modMask = modMask and bit.inv()
+    } else {
+      modMask = modMask or bit
+    }
+  }
+
+  /** One-shot modifiers are used up; locked ones stay. */
+  private fun consumeMods() {
+    modMask = lockMask
+  }
+
+  private fun pushState() {
+    val k = keyboard ?: return
+    k.shifted = capNext || capsLock
+    k.capsLock = capsLock
+    k.mods = modMask
+    k.locks = lockMask
   }
 
   /** Key code for a character that can take part in a shortcut, or 0. */
@@ -153,17 +216,21 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
     }
   }
 
-  /** Send a real key press (down + up) with the active modifiers; modifiers are one-shot. */
+  /** Send a real key press (down + up) with the active modifiers. */
   private fun sendKeyEv(code: Int, extraMeta: Int) {
     val ic = currentInputConnection ?: return
     var meta = extraMeta
     if ((modMask and Layouts.MOD_CTRL) != 0) meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
     if ((modMask and Layouts.MOD_ALT) != 0) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
-    if ((modMask and Layouts.MOD_SHIFT) != 0) meta = meta or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+    if (capsLock || userShift) meta = meta or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
     val now = SystemClock.uptimeMillis()
     ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
     ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
-    if (modMask != 0) setMods(0)
+    if (userShift) {
+      userShift = false
+      capNext = false
+    }
+    consumeMods()
   }
 
   /** Type a word picked from the history list (replaces the word being typed, if any), plus a space. */
@@ -177,13 +244,18 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
       wordBuf.setLength(0)
     }
     var s = word
-    if (capNext && s.isNotEmpty()) s = s.substring(0, 1).uppercase() + s.substring(1)
+    if (capsLock) {
+      s = s.uppercase()
+    } else if (capNext && s.isNotEmpty()) {
+      s = s.substring(0, 1).uppercase() + s.substring(1)
+    }
     ic.commitText(s + " ", 1)
     if (learning) {
       store.add(word)
       scheduleSave()
     }
     capNext = false
+    userShift = false
     afterEnder = false
   }
 
@@ -233,6 +305,7 @@ class QuantumKeyboardService : InputMethodService(), QuantumKeyboardView.Listene
   /** After deleting we no longer know the caps state; re-ask the editor once typing pauses. */
   private fun afterDelete() {
     capNext = false
+    userShift = false
     afterEnder = false
     handler.postDelayed(requeryCaps, 200L)
   }

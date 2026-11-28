@@ -49,7 +49,17 @@ History is stored only on the device, is not recorded in password fields or edit
 
 ## PC keys
 
-Flick **up on T** to switch to the PC layer: arrows (flick on the bottom-inner right key), Ctrl / Alt / Shift (tap = armed for the next key, so Ctrl then `abc` then `c` sends Ctrl+C), Tab, Shift+Tab, Esc, Ins, Del, Home, End, PgUp, PgDn and F1-F12. Tap `abc` (or flick down on space) to go back.
+Flick **up on T** to switch to the PC layer: arrows (flick on the bottom-inner right key), Ctrl / Alt / Shift, Tab, Shift+Tab, Esc, Ins, Del, Home, End, PgUp, PgDn and F1-F12. Tap `abc` (or flick down on space) to go back.
+
+## Locking modifiers
+
+* **Ctrl / Alt**: tap = armed for the next key only; **double tap = locked**; tap again = off. Ctrl, `abc`, `c` sends Ctrl+C; locked Ctrl keeps every letter a Ctrl shortcut until you unlock it.
+* **Shift**: tap = next letter only (also counts as Shift for arrows / Tab); **double tap = caps lock**; tap again = off.
+* Armed modifiers glow cyan, locked ones orange. Locks reset when you move to another text field.
+
+## Swapping to the Hacker-style keyboard
+
+**Drag sideways on the space key** (80 dp or more, either direction) to swap between the flick layout and a classic 5-row PC layout in the spirit of Hacker's Keyboard (letters, `?123` symbols, `Fn` page with F-keys, navigation and Ctrl chords; bottom row Ctrl, Alt, page key, space, arrows, Enter). The same drag on its space bar swaps back. A short flick on space still types `,` / `.` (those two are decided on release so they can't be confused with the swap drag).
 
 ## Build (GitHub Actions only)
 

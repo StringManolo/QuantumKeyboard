@@ -12,6 +12,7 @@ import android.view.KeyEvent
  * Key  8    space (bottom center)      Key 9  backspace (top center)
  *
  * Layers: 0 letters, 1 digits/symbols, 2 PC keys (flick up on T).
+ * Dragging sideways on the space key (>= 80 dp) swaps to the Hacker-style layout.
  * On the S key, flick up = recent words list, flick down = most used words list.
  *
  * Letters were placed by simulated annealing over English bigrams: vowels under
@@ -35,7 +36,6 @@ object Layouts {
 
   const val MOD_CTRL = 1
   const val MOD_ALT = 2
-  const val MOD_SHIFT = 4
 
   private fun t(s: String): Out = Out.Text(s)
 
@@ -76,7 +76,7 @@ object Layouts {
     row(k(KeyEvent.KEYCODE_F6, "F6"), k(KeyEvent.KEYCODE_F7, "F7"), k(KeyEvent.KEYCODE_F8, "F8"),
       k(KeyEvent.KEYCODE_F9, "F9"), k(KeyEvent.KEYCODE_F10, "F10")),
     row(Out.SetLayer(LAYER_LETTERS), null, null, null, null),
-    row(Out.Mod(MOD_CTRL, "Ctrl"), Out.Mod(MOD_ALT, "Alt"), Out.Mod(MOD_SHIFT, "Shift"), null, null),
+    row(Out.Mod(MOD_CTRL, "Ctrl"), Out.Mod(MOD_ALT, "Alt"), Out.Shift, null, null),
     row(k(KeyEvent.KEYCODE_TAB, "Tab"), k(KeyEvent.KEYCODE_ESCAPE, "Esc"),
       k(KeyEvent.KEYCODE_TAB, "⇧Tab", KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON),
       k(KeyEvent.KEYCODE_INSERT, "Ins"), null),
