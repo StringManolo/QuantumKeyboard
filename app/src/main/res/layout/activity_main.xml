@@ -1,14 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
-<RelativeLayout 
+<ScrollView
   xmlns:android="http://schemas.android.com/apk/res/android"
   android:layout_width="match_parent"
   android:layout_height="match_parent"
-  android:gravity="center">
+  android:fillViewport="true">
 
-  <TextView
-    android:layout_width="wrap_content"
+  <LinearLayout
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:text="Hello Kotlin!"
-    android:textSize="24sp" />
+    android:orientation="vertical"
+    android:padding="20dp">
 
-</RelativeLayout>
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:text="@string/app_name"
+      android:textSize="28sp"
+      android:textStyle="bold" />
+
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginBottom="20dp"
+      android:text="@string/tagline"
+      android:textSize="14sp" />
+
+    <Button
+      android:id="@+id/btn_enable"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:text="@string/step_enable" />
+
+    <Button
+      android:id="@+id/btn_pick"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:text="@string/step_pick" />
+
+    <EditText
+      android:id="@+id/test_field"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="12dp"
+      android:gravity="top"
+      android:hint="@string/step_try"
+      android:inputType="textMultiLine|textCapSentences"
+      android:minLines="4" />
+
+    <TextView
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="20dp"
+      android:fontFamily="monospace"
+      android:text="@string/guide"
+      android:textSize="13sp" />
+
+  </LinearLayout>
+</ScrollView>

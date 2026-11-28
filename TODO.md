@@ -1,9 +1,11 @@
-# TODO:
+# TODO
 
-List of pending changes.
+Ideas to go faster (the base keyboard is intentionally tiny):
 
-- Add script to check project status (missing files);
-- Add script to integrate all scripts in a single cli tool
-- Cli tool asks for app details and renames paths and files (if user wants)
-- Add wiki to explain for example different allowed icons
-- Upload demo making a new repo with he template and a new app from 0
+- Built-in typing test to measure real WPM / errors per layout variant
+- Tunable flick distance and hold time (per-user calibration)
+- Next-word / next-letter prediction to cut gestures per character (e.g. n-gram model)
+- Re-run the layout optimiser with real per-thumb reach data and a bigger corpus
+- Per-user layout re-optimisation from their own typing history
+- Optional multi-character gestures (common bigrams / words on a flick)
+- Emoji layer, long-press alternates, landscape/tablet geometry

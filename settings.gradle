@@ -15,5 +15,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "KotlinApkTemplate"
+rootProject.name = "QuantumKeyboard"
 include ':app'

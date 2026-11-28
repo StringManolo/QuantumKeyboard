@@ -1,1 +1,1 @@
-HelloWorld: Example APP Showcase Kotlin APK Template 
+Ultra-minimal gesture keyboard: one flick per letter, two thumbs, no aiming.

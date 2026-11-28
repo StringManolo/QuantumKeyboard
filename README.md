@@ -1,126 +1,57 @@
-# Hello World: Minimal Kotin APK Template
+# QuantumKeyboard
 
-**Compile Android APKs in 2 minutes - ZERO installation required!**
+An Android keyboard built around one idea: **one gesture = one character, and the gesture is a direction, not a position.**
 
-![kotlinapktemplate_screenshot](https://github.com/user-attachments/assets/4c8cf552-da53-46a3-85a1-0be9b1c02577)
+No dictionary. No autocorrect. No themes. No settings. Just the shortest path between your thumbs and the text field.
 
+## Why it should be fast
 
-> **Just click "Use this template" and start coding - no Android Studio, no SDK, no JDK needed!**
+Typing speed on glass is limited by (a) how far a finger has to travel and how small the target is (Fitts' law), (b) how many gestures a character costs, and (c) whether both thumbs can work in parallel.
 
-## 🚀 How It Works
+| Bottleneck | QuantumKeyboard |
+|---|---|
+| Aiming at small keys | 10 huge keys. You never aim: **direction** picks the character (tap + 4 flicks per key). |
+| Waiting for the finger to lift | A flick commits the instant the thumb leaves the dead zone (18 dp). |
+| Thumbs waiting for each other | Every finger is tracked independently; characters are emitted in **touch-down order**, so overlapping thumbs never reorder letters. |
+| Same-hand letter pairs | The layout was optimised over English bigrams: vowels under the right thumb, consonants under the left, so most pairs alternate thumbs. |
+| Latency | No prediction, no per-key blocking IPC: each character is one async `commitText()`. |
 
-This template uses **GitHub Actions** to compile your APK automatically. You only need a GitHub account - no development tools required!
+## Layout
 
-### 3-Step Process:
-1. **Click "Use this template"** → Create your repository
-2. **Edit code directly on GitHub**
-3. **Download APK from Actions tab**
+Each key has 5 outputs: **tap** (big letter in the middle) and a **flick** left / up / right / down (small letters on that side).
 
-Your APK compiles automatically on every code change!
+| Left thumb (consonants) | tap | ← | ↑ | → | ↓ |
+|---|---|---|---|---|---|
+| top outer | r | f | x | m | w |
+| top inner | s | p | | v | |
+| bottom outer | t | c | | j | q |
+| bottom inner | n | l | k | b | d |
 
-## 🎯 Get Started Now
+| Right thumb (vowels) | tap | ← | ↑ | → | ↓ |
+|---|---|---|---|---|---|
+| top inner | i | / | " | y | & |
+| top outer | o | u | z | + | g |
+| bottom inner | e | ! | - | : | ; |
+| bottom outer | a | ( | @ | ) | h |
 
-### Step 1: Create Your Project
-- Click the **"Use this template"** button above
-- Name your new repository
-- Create it
+| Center column | tap | ← | ↑ | → | ↓ |
+|---|---|---|---|---|---|
+| space (bottom) | space | , | enter | . | `123` / `abc` |
+| top | backspace (hold = repeat) | delete word | shift | ' | ? |
 
-### Step 2: Customize Your App
-Edit these files directly on GitHub:
+Auto-capitalisation after `. ? !` and enter. Number/phone fields start on the `123` layer.
 
-| File | What to Change |
-|------|----------------|
-| `app/src/main/res/values/strings.xml` | App name & text |
-| `app/src/main/res/layout/activity_main.xml` | UI layout |
-| `app/src/main/res/values/colors.xml` | Color scheme |
-| `app/src/main/java/.../MainActivity.kt` | App logic |
+## Build (GitHub Actions only)
 
-### Step 3: Get Your APK
-1. After saving changes, go to **Actions** tab
-2. Click the latest workflow run
-3. Download the `app-debug-apk` artifact
-4. Install on your Android device!
+Push to `main` (or run the workflow manually). The APK appears as the `debug-apk` artifact in the Actions run. Tag `v*` builds a signed release (see `bash/utils-generate-keystore`).
 
-## 📁 Project Structure - What Each File Does
+## Install
 
-Here's what you need to know about the project files:
+1. Install the APK, open **QuantumKeyboard**.
+2. **Enable keyboard** → switch QuantumKeyboard on.
+3. **Select keyboard** → choose QuantumKeyboard.
+4. Practice in the text field.
 
-### 🎨 App Resources (Edit These)
+## Privacy
 
-**`app/src/main/res/values/strings.xml`**
-- Contains all text strings for your app
-- **Change**: App name, button texts, messages
-
-**`app/src/main/res/values/colors.xml`**
-- Defines your app's color scheme
-- **Change**: Primary color, background colors, text colors
-
-**`app/src/main/res/layout/activity_main.xml`**
-- Your app's user interface layout
-- **Change**: Add buttons, text views, images
-
-**`app/src/main/java/com/example/helloworld/MainActivity.kt`**
-- Your app's main logic
-- **Change**: Add functionality, handle button clicks
-
-### 🖼️ App Icons (Replace These)
-
-**Icon files to replace in `mipmap-*` folders:**
-- `mipmap-hdpi/ic_launcher.png` (72x72 pixels)
-- `mipmap-mdpi/ic_launcher.png` (48x48 pixels)
-- `mipmap-xhdpi/ic_launcher.png` (96x96 pixels)
-- `mipmap-xxhdpi/ic_launcher.png` (144x144 pixels)
-- `mipmap-xxxhdpi/ic_launcher.png` (192x192 pixels)
-
-**Replace all these PNG files** with your own app icon at the correct sizes.
-
-### ⚙️ Configuration Files (Usually Don't Edit)
-
-**`app/build.gradle`** - App dependencies and build settings
-**`build.gradle`** - Project-wide Gradle configuration
-**`AndroidManifest.xml`** - App permissions and components
-**`.github/workflows/build.yml`** - GitHub Actions auto-build script
-
-### 🔐 Signing Scripts (For Advanced Use)
-
-**`bash/utils-generate-keystore`** - Helps create signing keys for Play Store
-**`bash/utils-compile-apk`** - Local compilation script
-
-## 🛠️ Quick Customization Guide
-
-### Change App Name
-Edit `app/src/main/res/values/strings.xml`:
-```xml
-<string name="app_name">My Awesome App</string>
-```
-
-### Change Colors
-Edit `app/src/main/res/values/colors.xml`:
-```xml
-<color name="colorPrimary">#FF3F51B5</color>
-```
-
-### Change Layout
-Edit `app/src/main/res/layout/activity_main.xml` to add buttons, text, or images.
-
-### Add Functionality
-Edit `app/src/main/java/com/example/helloworld/MainActivity.kt` to make your app interactive.
-
-## 🌟 Why This Template?
-
-- ✅ **Zero installation** - code in browser, get APK
-- ✅ **Instant setup** - 2 minutes from template to APK
-- ✅ **Clean structure** - easy to understand and expand
-- ✅ **Auto-compilation** - APK built on every code change
-
----
-
-**Ready to start? Click "Use this template" above!** 🚀
-
-### Need Signed APK for Play Store?
-Run the signing script when you're ready to publish:
-```bash
-cd ./bash
-./utils-generate-keystore
-```
-Then create a GitHub release to get your signed APK.
+No `INTERNET` permission. Nothing you type leaves the device.

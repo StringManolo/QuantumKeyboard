@@ -1,5 +1,3 @@
-A clean, base template for Android development in Kotlin. Start coding now!
-You can make your own apps using this code!
+QuantumKeyboard is built around one idea: one gesture = one character, and the gesture is a direction, not a position.
 
-
-
+Ten huge keys, five outputs each (tap + four flicks). No aiming, no dictionary, no autocorrect, no network access. Vowels sit under the right thumb and consonants under the left, so letters alternate between thumbs and overlap in time. Characters are always committed in the order your fingers touched down.
